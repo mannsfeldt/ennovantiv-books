@@ -1,7 +1,7 @@
-import { GraphStore } from './store-graph.js?v=2026112315';
-import { DemoStore } from './store-demo.js?v=2026112315';
-import { carryoverFor, planProjects, newFileName, carryoverChanges, round2 } from './rollover.js?v=2026112315';
-import { compressImage, readReceipt } from './receipt.js?v=2026112315';
+import { GraphStore } from './store-graph.js?v=2026120701';
+import { DemoStore } from './store-demo.js?v=2026120701';
+import { carryoverFor, planProjects, newFileName, carryoverChanges, round2 } from './rollover.js?v=2026120701';
+import { compressImage, readReceipt } from './receipt.js?v=2026120701';
 
 const SCHEMA = window.BOOKS_SCHEMA;
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -1092,6 +1092,51 @@ function invoiceItems(inv, { unpaidOnly = true } = {}) {
   return { tasks: { list: tasks }, disb: { list: disb }, how };
 }
 
+// Rebuild a recorded invoice as it was on its date, from the time and disbursements
+// stamped with its number. Hourly lines are the stamped hours at the project's rate.
+// A fixed-fee line repeats the Projects table's own arithmetic as it stood then:
+// previously billed = carryover + hours billed on earlier invoices (capped at the fee),
+// and this invoice = the stamped hours, or the rest of the fee once it is reached.
+// Returns null for an invoice recorded before invoice tracking.
+function rebuildInvoice(invRow) {
+  const number = clean(invRow.Number), col = linkCol('Tasks');
+  const tasks = stampedWith('Tasks', number).filter(r => r.Billable === true);
+  const disbRows = stampedWith('Disbursements', number);
+  if (!tasks.length && !disbRows.length) return null;
+  const c = cfg(), when = num(invRow.Date);
+  const invDate = new Map(rows('Invoices').map(i => [clean(i.Number), num(i.Date)]));
+  // was this row already billed when the invoice was made? (an earlier invoice, or before tracking)
+  const billedBefore = r => {
+    if (r.Invoiced !== true || r.Billable !== true) return false;
+    const n = col ? clean(r[col]) : '';
+    if (n === number) return false;
+    if (!n) return true;
+    return invDate.has(n) && invDate.get(n) < when;
+  };
+  const ref = p => (p.ClientID && p.ClientID !== 'None') ? p.ClientID : '';
+  const hoursOn = name => tasks.filter(r => r.Project === name).reduce((s, r) => s + num(r.Hours), 0);
+  const projs = rows('Projects').filter(p => p.Client === invRow.Client);
+  const extra = [...new Set(tasks.map(r => r.Project))].filter(n => !projs.some(p => p.Name === n)).map(n => projectRow(n) || { Name: n });
+  const hourly = [], fixed = [];
+  for (const p of [...projs, ...extra]) {
+    const rate = num(p.Rate), fee = num(p.Fee), h = hoursOn(p.Name);
+    if (!fee) { if (h) hourly.push({ name: p.Name, ref: ref(p), rate, hours: h, amount: h * rate }); continue; }
+    const prevHours = rows('Tasks').filter(r => r.Project === p.Name && billedBefore(r)).reduce((s, r) => s + num(r.Hours), 0);
+    const billed = Math.min(prevHours * rate + num(p.Carryover), fee);
+    const comp = Math.min(1, (h * rate + billed) / fee);
+    const amount = comp === 1 ? fee - billed : h * rate;
+    if (amount > 0 || p.Status === 'Active*') fixed.push({ name: p.Name, ref: ref(p), fee, comp, amount, prev: billed, remaining: comp < 1 ? fee - billed - amount : 0 });
+  }
+  const disb = disbRows.map(d => ({ row: d, project: d.Project, desc: d.Description, cost: num(d.Cost), markup: num(d.Markup), amount: num(d.Billable) }));
+  const subtotal = [...hourly, ...fixed, ...disb].reduce((s, l) => s + l.amount, 0);
+  const tax = Math.round(subtotal * c.taxRate * 100) / 100;
+  const dateISO = toISO(invRow.Date);
+  return {
+    client: rows('Clients').find(x => x.Name === invRow.Client) || {}, dateISO, number,
+    due: toISO(when + c.invoiceTermsDays), hourly, fixed, disb, subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100, tasks,
+  };
+}
+
 function invoiceHTML(inv) {
   const c = cfg();
   const co = rows('Clients').find(x => x.Name === c.companyClientRow) || {};
@@ -1218,8 +1263,9 @@ function viewInvoices(view, sub) {
         <label class="check"><input type="checkbox" id="markinv" checked> When recording, mark the ${inv.tasks.length} included time entries and ${inv.disb.length} disbursements as <b>Invoiced</b>${link ? ` and write <b>${esc(inv.number)}</b> in their ${esc(link)} column` : ''}</label>
         <p class="dest"><span>Recording adds 1 row to table <b>Invoices</b> (${esc(inv.number)}, ${money(inv.total)})${inv.tasks.length || inv.disb.length ? ` and sets Invoiced = TRUE on ${inv.tasks.length} row(s) in <b>Tasks</b> and ${inv.disb.length} in <b>Disbursements</b>` : ''}.</span></p>
         <div class="actions">
-          <button class="btn" id="print">Print / Save PDF</button>
-          <button class="btn primary" id="rec">Record invoice in Excel</button>
+          <button class="btn" id="print" title="Print a draft; nothing is recorded">Print draft</button>
+          <button class="btn" id="rec" title="Record in Excel without printing">Record only</button>
+          <button class="btn primary" id="recprint" title="Record in Excel and mark its time invoiced, then print it to PDF">Record &amp; print</button>
         </div>
       </div>`;
     $('#print').onclick = async () => {
@@ -1233,6 +1279,7 @@ function viewInvoices(view, sub) {
       }
     };
     $('#rec').onclick = () => recordInvoice(client, date, view);
+    $('#recprint').onclick = () => recordInvoice(client, date, view, { print: true });
   };
   $('#ic').onchange = draw;
   $('#idate').onchange = draw;
@@ -1284,7 +1331,8 @@ function printDoc(html, title) {
   window.print();
   document.title = old;
 }
-const printInvoice = inv => printDoc(invoiceHTML(inv), `Invoice ${inv.number}`);
+// The browser names the PDF after the page title at the moment of printing.
+const printInvoice = inv => printDoc(invoiceHTML(inv), `Ennovantiv Invoice ${inv.number}`);
 
 // ---- recording an invoice ----
 // Recording is several writes (the Invoices row, then ticks and numbers on
@@ -1352,20 +1400,24 @@ async function finishInvoice(j) {
   return { address, missing };
 }
 
+// Returns true once the invoice is completely recorded.
 async function runPendingInvoice(view) {
   const j = ls.get(PENDING, null);
-  if (!j) return;
+  if (!j) return false;
+  let done = false;
   if (j.wb && j.wb !== CFG.fileShareUrl) return toast(`${esc(j.number)} belongs to another workbook. Switch to it to resume.`, 'warn', 8000);
   try {
     await busy(`Recording ${j.number}…`, async () => {
       const r = await finishInvoice(j);
       toast(`Invoice ${esc(j.number)} recorded${r.address ? ` in <code>${esc(r.address)}</code>` : ''}.`, 'ok', 8000);
       if (r.missing) toast(`⚠ ${r.missing} ${r.missing === 1 ? 'entry' : 'entries'} that ${esc(j.number)} set out to mark could not be found any more (changed or deleted meanwhile). Check the Time sheet.`, 'warn', 15000);
+      done = true;
     });
   } catch {
     toast(`<b>${esc(j.number)} is only partly recorded.</b> Nothing is lost: press <b>Resume</b> on the Invoices page to finish it.`, 'warn', 15000);
   }
   viewInvoices(view);
+  return done;
 }
 
 function pendingInvoiceCard() {
@@ -1386,7 +1438,7 @@ function pendingInvoiceCard() {
   </div>`;
 }
 
-async function recordInvoice(client, date, view) {
+async function recordInvoice(client, date, view, { print = false } = {}) {
   if (ls.get(PENDING, null)) return toast('Finish or discard the interrupted invoice at the top of this page first.', 'warn');
   // Re-read the source tables so we record exactly what Excel has now
   await busy('Checking the workbook…', () => store.loadAll(['Projects', 'Tasks', 'Disbursements', 'Invoices']));
@@ -1394,23 +1446,30 @@ async function recordInvoice(client, date, view) {
   const mark = $('#markinv')?.checked;
   const existing = rows('Invoices').filter(i => clean(i.Number) === inv.number).length;
   if (existing && !confirm(`Invoice ${inv.number} is already in the Invoices table.\n\nRecording again adds a second row with the same number, which counts it twice in receivables. Record another ${inv.number} anyway?`)) return;
-  const chk = await preInvoiceCheck(client, date, inv, 'record');
+  const chk = await preInvoiceCheck(client, date, inv, 'record', print ? 'Record & print' : 'Record invoice');
   if (!chk) return;
   ls.set(PENDING, {
     number: inv.number, client, date, total: inv.total, mark: !!mark, wb: CFG.fileShareUrl, clearStray: chk.clearStray, when: new Date().toISOString(),
     invoicesBefore: existing, added: false,
     tasks: journalRows('Tasks', taskSig, inv.tasks), disb: journalRows('Disbursements', disbSig, inv.disb.map(d => d.row)),
   });
-  await runPendingInvoice(view);
+  const recorded = await runPendingInvoice(view);
+  // print exactly what was just recorded; if recording did not finish, nothing is printed
+  if (recorded && print) {
+    logActivity('Printed invoice', '', `${inv.number} · ${money(inv.total)}`);
+    printInvoice(inv);
+  }
 }
 
 // =====================================================================
 // Invoice detail: everything billed on one invoice. Serves as the audit trail
 // and as a time breakdown you can send the client.
 // =====================================================================
-function invoiceDetail(inv) {
+// `hourlyOnly` leaves out fixed-fee projects (billed by % complete, not by the hour).
+function invoiceDetail(inv, { hourlyOnly = false } = {}) {
   const items = invoiceItems(inv, { unpaidOnly: false });
   const { tasks, disb } = items;
+  if (hourlyOnly) tasks.list = tasks.list.filter(r => projectRow(r.Project)?.Type !== 'Fixed Fee');
   tasks.list.sort((a, b) => num(a.Date) - num(b.Date) || a._row - b._row);
   const byProject = {};
   for (const r of tasks.list) (byProject[r.Project] ||= []).push(r);
@@ -1453,7 +1512,10 @@ function timeDetailHTML(inv, d) {
 function viewInvoiceDetail(view, number) {
   const inv = rows('Invoices').find(i => clean(i.Number) === clean(number));
   if (!inv) { view.innerHTML = `<div class="card"><p>Invoice ${esc(number)} was not found. <a href="#/invoices">Back to invoices</a></p></div>`; return; }
-  const d = invoiceDetail(inv);
+  const hourlyOnly = ls.get('tdHourlyOnly', false);
+  const d = invoiceDetail(inv, { hourlyOnly });
+  const rebuilt = rebuildInvoice(inv);
+  const mismatch = rebuilt && Math.abs(rebuilt.total - num(inv.Amount)) > 0.005;
   const due = toISO(num(inv.Date) + cfg().invoiceTermsDays);
   const status = inv.Paid ? `Paid ${toISO(inv.Paid)}` : due < todayISO() ? `Overdue (due ${due})` : `Due ${due}`;
   const linked = d.tasks.list.length || d.disb.list.length;
@@ -1462,7 +1524,8 @@ function viewInvoiceDetail(view, number) {
       <div><a class="small" href="#/invoices">← Invoices</a><h1>${esc(inv.Number)}</h1></div>
       <div class="actions" style="margin:0">
         ${inv.Paid ? '' : '<button class="btn" id="paid">Mark paid</button>'}
-        <button class="btn primary" id="ptd" ${d.tasks.list.length ? '' : 'disabled'}>Print time detail</button>
+        ${rebuilt ? '<button class="btn primary" id="pinv" title="Print this invoice again, as it was issued">Print invoice</button>' : ''}
+        <button class="btn" id="ptd" ${d.tasks.list.length ? '' : 'disabled'}>Print time detail</button>
       </div>
     </div>
     <div class="stats">
@@ -1471,10 +1534,15 @@ function viewInvoiceDetail(view, number) {
       <div class="stat"><label>Time billed</label><b>${hrs(d.hours)} h</b><small>${d.tasks.list.length} entries · ${Object.keys(d.byProject).length} projects</small></div>
       <div class="stat ${inv.Paid ? '' : 'accent'}"><label>Status</label><b class="sm">${status}</b><small>${esc(store.tables.Invoices.sheet)} row ${inv._row}</small></div>
     </div>
+    ${mismatch ? `<p class="warnbox">Rebuilt from the time and disbursements marked ${esc(inv.Number)}, this invoice comes to <b>${money(rebuilt.total)}</b>, which does not match the recorded amount of <b>${money(inv.Amount)}</b>. A rate or fee may have changed since, or rows may have been edited. "Print invoice" prints the rebuilt version; check it before sending.</p>` : ''}
+    ${!rebuilt && d.how !== 'number' ? `<p class="small muted">This invoice was recorded before invoice tracking, so it can't be rebuilt for printing. Use the PDF saved when it was issued.</p>` : ''}
+    <label class="check" style="margin:.25rem 0 .75rem"><input type="checkbox" id="hourlyonly" ${hourlyOnly ? 'checked' : ''}> Time detail: hourly projects only (leave out fixed-fee projects)</label>
     ${d.how === 'only-unpaid' ? `<p class="warnbox">Recorded before invoice tracking. It's the only unpaid invoice from then for ${esc(inv.Client)}, so these invoiced, unpaid entries must be the ones on it.</p>` : ''}
     ${linked ? `<div class="preview-wrap">${timeDetailHTML(inv, d)}</div>`
       : `<div class="card"><p class="muted">${d.how === 'number' ? 'No time entries are linked to this invoice.' : `This invoice was recorded before invoice tracking started, so its time entries aren't linked. ${linkCol('Tasks') ? '' : 'Add the Invoice column in <a href="#/settings">Settings → Invoice tracking</a> so future invoices are.'}`}</p></div>`}`;
-  $('#ptd').onclick = () => printDoc(timeDetailHTML(inv, d), `Time detail ${inv.Number}`);
+  $('#ptd').onclick = () => printDoc(timeDetailHTML(inv, d), `Ennovantiv Time Detail ${inv.Number}`);
+  if ($('#pinv')) $('#pinv').onclick = () => { logActivity('Reprinted invoice', '', `${inv.Number} · ${money(rebuilt.total)}`); printInvoice(rebuilt); };
+  $('#hourlyonly').onchange = e => { ls.set('tdHourlyOnly', e.target.checked); viewInvoiceDetail(view, number); };
   if ($('#paid')) $('#paid').onclick = () => markPaid(inv, () => viewInvoiceDetail(view, number));
 }
 
@@ -1740,7 +1808,7 @@ async function viewExpenseReport(view) {
       </div>`;
     $('#r-print').onclick = () => {
       logActivity('Printed expense report', '', `${o.worker} · ${o.from} to ${o.to} · ${money(r.total)}`);
-      printDoc(reportHTML(r), `Expense report ${o.worker} ${o.to}`);
+      printDoc(reportHTML(r), `Ennovantiv Expense Report ${o.worker} ${o.to}`);
     };
     if ($('#r-paid')) $('#r-paid').onclick = async () => {
       if (!confirm(`Mark this report as reimbursed?\n\n• Sets Paid = TRUE on ${n} expense${n === 1 ? '' : 's'}\n• Sets PD Paid = TRUE on ${m} trip${m === 1 ? '' : 's'}${r.mileage.length ? '\n\nThe Mileage table has no paid flag for the km allowance, so nothing is changed for it.' : ''}`)) return;
@@ -1788,7 +1856,7 @@ function unlinkedTime() {
   return rows('Tasks').filter(r => r.Invoiced === true && !clean(r[col]) && num(r.Date) >= start);
 }
 
-async function preInvoiceCheck(client, dateISO, inv, action) {
+async function preInvoiceCheck(client, dateISO, inv, action, buttonLabel = 'Record invoice') {
   const per = billingPeriod(dateISO);
   const projects = new Set(rows('Projects').filter(p => p.Client === client).map(p => p.Name));
   const year = rows('Tasks');
@@ -1830,7 +1898,7 @@ async function preInvoiceCheck(client, dateISO, inv, action) {
     ${changed}${warn.map(w => `<p class="warnbox small">${w}</p>`).join('')}
     ${action === 'record' ? `<p class="dest"><span>Recording adds <b>${esc(inv.number)}</b> (${money(inv.total)}) to the Invoices table${$('#markinv')?.checked ? ` and marks ${inv.tasks.length} time entries and ${inv.disb.length} disbursements as Invoiced${linkCol('Tasks') ? ', with the invoice number' : ''}` : ''}.</span></p>` : ''}
     <label class="check"><input type="checkbox" name="ok" required> All time for this period has been entered</label>
-    <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${action === 'print' ? 'Print' : 'Record invoice'}</button></div>`, 'wide');
+    <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${action === 'print' ? 'Print draft' : esc(buttonLabel)}</button></div>`, 'wide');
   return data ? { clearStray: action === 'record' && !!data.get('clear'), stray } : null;
 }
 

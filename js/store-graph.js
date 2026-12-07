@@ -208,6 +208,11 @@ export class GraphStore {
     if (!same) throw new Error(`Row ${row._row} of "${t.sheet}" changed in Excel since it was loaded. Refresh and try again.`);
   }
 
+  // Re-read the tables whose formulas read the one that just changed (Projects reads Time).
+  async refreshDependents(changed) {
+    for (const [name, s] of Object.entries(this.schema)) if (s?.dependsOn?.includes(changed) && this.tables[name]) await this.loadTable(name);
+  }
+
   // A row with nothing in any column you type into. Formula columns don't count:
   // in an empty row they show errors or zeros.
   isBlank(tableName, row) {
@@ -244,6 +249,7 @@ export class GraphStore {
     try {
       t = await this.loadTable(tableName);
       await this.repairComputed(tableName, t.rows[res.index], Object.keys(obj));
+      await this.refreshDependents(tableName);
     } catch (e) { out.unverified = e.message || String(e); }
     return out;
   }
@@ -290,6 +296,7 @@ export class GraphStore {
       await this.wbApi('PATCH', this.rangeApi(t.sheet, a), { [key]: [r.values] });
     }
     await this.loadTable(tableName);
+    await this.refreshDependents(tableName);
     return { address: `${t.sheet}!${rowAddress(t, row._row)}` };
   }
 
@@ -307,6 +314,7 @@ export class GraphStore {
       if (stillThere) throw new Error(`Excel timed out (${e.status}) and the row is still there. Press ↻ and try again.`);
     }
     await this.loadTable(tableName);
+    await this.refreshDependents(tableName);
     return { address: `${t.sheet}!${rowAddress(t, row._row)}` };
   }
 
@@ -341,6 +349,7 @@ export class GraphStore {
       }
     }
     await this.loadTable(tableName);
+    await this.refreshDependents(tableName);
   }
   // one column, a value per row
   setCells(tableName, header, items, onProgress) {

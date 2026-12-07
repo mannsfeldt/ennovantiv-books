@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The app's page exactly as it stands while an invoice is printing (captured from the demo).
+     tests/print/check.sh prints it to PDF with headless Chrome and counts the pages. -->
+<html lang="en-CA"><head><meta charset="utf-8"><title>Ennovantiv Invoice NW2612</title>
+<base href="../../">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css"></head><body>
+    <header class="topbar">
+      <a class="brandmark" href="#/dashboard"><img class="mark" src="assets/mark-blue.png" alt="Ennovantiv"><span class="wm">Ennovantiv<small>SERVICES INC</small></span></a>
+      <div class="topbar-right"><span class="pill demo">DEMO</span><button id="filechip" class="filechip"><span class="dot"></span><span class="lbl">2026</span></button><button class="iconbtn" id="refresh">↻</button></div>
+    </header>
+    <nav class="nav"><a href="#/dashboard">Dashboard</a><a href="#/time">Time</a><a href="#/invoices" class="active">Invoices</a></nav>
+    <main id="view" class="view">
+    <div class="page-head"><h1>Invoices</h1></div>
+    <div class="card" id="newinv"><h2>Create an invoice</h2><div style="height:900px">(the invoice preview and the list of issued invoices take a full screen and more here)</div></div>
+    </main>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div id="busy" class="busy" hidden=""><div class="spinner"></div><span>Checking the workbook…</span></div>
+    <div id="print-root">
+  <article class="invoice">
+    <header class="inv-head">
+      <div class="inv-brand brandmark"><img class="mark" src="assets/mark-black.png" alt="Ennovantiv"><span class="wm">Ennovantiv<small>SERVICES INC</small></span></div>
+      <div class="inv-title"><h1>Invoice</h1>
+        <dl><dt>Invoice #</dt><dd><b>NW2612</b></dd>
+        <dt>Reference</dt><dd>PO# 4471</dd>
+        <dt>Date of issue</dt><dd>December 7, 2026</dd>
+        <dt>Due date</dt><dd>January 6, 2027</dd></dl>
+      </div>
+    </header>
+    <div class="inv-parties">
+      <div><h4>From</h4><p><b>Your Company Inc.</b><br>100 Main St, Anytown, ON A1A 1A1<br>555-0100<br>demo@example.com</p></div>
+      <div><h4>Bill to</h4><p>Pat Lee<br><b>Northwind Utilities</b><br>200 Grid Rd, Hamilton, ON L8L 1A1<br>ap@northwind.example<br>555-0101</p></div>
+    </div>
+    <h3>Hourly projects</h3>
+    <table class="inv-table"><thead><tr><th class="">Project</th><th class="">Reference #</th><th class="r">Rate</th><th class="r">Hours</th><th class="r">This invoice</th></tr></thead>
+    <tbody><tr><td class="">Substation Upgrade</td><td class="">2026-0101-10</td><td class="r">$195.00</td><td class="r">5.5</td><td class="r amt">$1,072.50</td></tr></tbody></table>
+    <h3>Fixed fee projects</h3>
+    <table class="inv-table"><thead><tr><th class="">Project</th><th class="">Reference #</th><th class="r">Fee</th><th class="r">% Complete</th><th class="r">Previously billed</th><th class="r">Remaining</th><th class="r">This invoice</th></tr></thead>
+    <tbody><tr><td class="">Feeder Study</td><td class="">2026-0144-10</td><td class="r">$12,000.00</td><td class="r">23%</td><td class="r">$1,200.00</td><td class="r">$9,200.00</td><td class="r amt">$1,600.00</td></tr></tbody></table>
+    <table class="inv-totals">
+      <tbody><tr><td>Subtotal</td><td class="r">$2,672.50</td></tr>
+      <tr><td>HST 13% <small>#000000000-RT0001</small></td><td class="r">$347.43</td></tr>
+      <tr class="due"><td>Amount due (CAD)</td><td class="r">$3,019.93</td></tr>
+    </tbody></table>
+    <footer class="inv-foot">Terms: Net 30 Days.<br>Interest: 1.5% per month (18% per annum)<div class="inv-rule">YOUR COMPANY INC.</div></footer>
+  </article></div></body></html>

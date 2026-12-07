@@ -88,7 +88,9 @@ window.BOOKS_CONFIG = {
 };
 
 // Excel table schema. `computed` columns are Excel formulas: the app never
-// writes them, Excel calculates them.
+// writes them, Excel calculates them. `dependsOn` lists the tables those formulas
+// read: after a change to one of them the app re-reads this table too, so its
+// figures (e.g. a project's "This Invoice") are never out of date.
 window.BOOKS_SCHEMA = {
   Tasks:         { computed: ['Short'] },
   Expenses:      { computed: ['Tax', 'Bus Total', 'Bus Tax'] },
@@ -100,10 +102,10 @@ window.BOOKS_SCHEMA = {
   MainAct:       { computed: ['Date'] },
   TaxAct:        { computed: ['Date'] },
   Visa:          { computed: ['Date'] },
-  Projects:      { computed: ['%Comp', 'Hours', 'This Invoice', 'Billed', 'Total', 'Remaining', 'Overage', 'Total Hours', 'Short'] },
+  Projects:      { dependsOn: ['Tasks'], computed: ['%Comp', 'Hours', 'This Invoice', 'Billed', 'Total', 'Remaining', 'Overage', 'Total Hours', 'Short'] },
   Status:        { readOnly: true },
   Table12:       { readOnly: true }, // project Types
   Clients:       { readOnly: true },
-  Workers:       { readOnly: true },
-  Categories:    { readOnly: true },
+  Workers:       { readOnly: true, dependsOn: ['Tasks'] },
+  Categories:    { readOnly: true, dependsOn: ['Expenses'] },
 };

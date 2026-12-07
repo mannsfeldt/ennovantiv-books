@@ -5,6 +5,7 @@ import './app.test.js';
 import './workbooks.test.js';
 import './features.test.js';
 import './rollover.test.js';
+import './invoicing.test.js';
 
 const summary = document.querySelector('#summary'), list = document.querySelector('#results');
 // The app tests clear a few of the app's saved values, so never run them on the live site.

@@ -1,6 +1,6 @@
 // In-memory store with made-up sample data, same interface as GraphStore.
 // Lets you try the app (?demo) without Microsoft sign-in. Nothing is saved.
-import { parseTable, rowAddress } from './store-graph.js?v=2026112315';
+import { parseTable, rowAddress } from './store-graph.js?v=2026120701';
 
 const today = new Date();
 const serial = (d) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5);
@@ -146,6 +146,10 @@ export class DemoStore {
   }
   async loadAll(names) { for (const n of names) await this.loadTable(n); }
 
+  // Re-read the tables whose formulas read the one that just changed (Projects reads Time).
+  async refreshDependents(changed) {
+    for (const [name, s] of Object.entries(this.schema)) if (s?.dependsOn?.includes(changed) && this.tables[name]) await this.loadTable(name);
+  }
   // Same contract as GraphStore: a row with nothing typed into it (formula columns don't count)
   isBlank(name, row) {
     const comp = this.schema[name]?.computed || [];
@@ -156,24 +160,27 @@ export class DemoStore {
     if (rowsNow.length === 1 && this.isBlank(name, { _raw: HEAD[name].map((_, i) => rowsNow[0][i] ?? '') })) {
       HEAD[name].forEach((h, i) => { if (h in obj && obj[h] !== null) rowsNow[0][i] = obj[h]; });   // fill the blank row Excel leaves
       await this.loadTable(name);
+      await this.refreshDependents(name);
       const t = this.tables[name];
       return { sheet: t.sheet, row: t.startRow + 1, address: `${t.sheet}!${rowAddress(t, t.startRow + 1)} (demo)` };
     }
     this.data[name].push(HEAD[name].map(h => (h in obj && obj[h] !== null ? obj[h] : '')));
     const old = this.tables[name], rowNum = this.data[name].length + 1;   // same contract as GraphStore.addRow
     const out = { sheet: old.sheet, row: rowNum, address: `${old.sheet}!${rowAddress(old, rowNum)} (demo)` };
-    try { await this.loadTable(name); } catch (e) { out.unverified = e.message || String(e); }
+    try { await this.loadTable(name); await this.refreshDependents(name); } catch (e) { out.unverified = e.message || String(e); }
     return out;
   }
   async updateRow(name, row, changes) {
     const r = this.data[name][row._i];
     HEAD[name].forEach((h, i) => { if (h in changes) r[i] = changes[h]; });
     const t = await this.loadTable(name);
+    await this.refreshDependents(name);
     return { address: `${t.sheet}!${rowAddress(t, row._row)} (demo)` };
   }
   async deleteRow(name, row) {
     this.data[name].splice(row._i, 1);
     const t = await this.loadTable(name);
+    await this.refreshDependents(name);
     return { address: `${t.sheet}!${rowAddress(t, row._row)} (demo)` };
   }
   // Same contract as GraphStore.setRows, including the "rows moved" check.
@@ -188,6 +195,7 @@ export class DemoStore {
     for (const { row, values } of items) for (const [h, v] of Object.entries(values)) this.data[name][row._i][HEAD[name].indexOf(h)] = v;
     onProgress?.(items.length);
     await this.loadTable(name);
+    await this.refreshDependents(name);
   }
   setCells(name, header, items, onProgress) { return this.setRows(name, items.map(({ row, value }) => ({ row, values: { [header]: value } })), onProgress); }
   setColumn(name, rowsToSet, header, value, onProgress) { return this.setRows(name, rowsToSet.map(row => ({ row, values: { [header]: value } })), onProgress); }

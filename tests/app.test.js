@@ -36,7 +36,8 @@ export async function openApp(hash = '/dashboard', query = '', width = 1200) {
     close() { frame.remove(); },
   };
   win.confirm = msg => { app.confirms.push(String(msg)); return app.answer; };
-  win.print = () => { app.printed = (app.printed || 0) + 1; };
+  // printing is recorded, with the page title at that moment (the browser's default PDF file name)
+  win.print = () => { app.printed = (app.printed || 0) + 1; app.printedTitle = win.document.title; app.printedHTML = win.document.querySelector('#print-root')?.innerHTML || ''; };
   return app;
 }
 // run a test with an app that is always cleaned up

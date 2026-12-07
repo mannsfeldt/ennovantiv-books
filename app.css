@@ -207,6 +207,11 @@ ul.tight { padding-left: 1.1rem; } ul.tight li { margin-bottom: .35rem; }
 
 @media print {
   @page { size: letter; margin: 14mm; }
+  /* The screen layout makes the page at least one window tall (min-height: 100vh). Some
+     browsers measure that from the window rather than the paper, which pushed an empty
+     second page onto every invoice. Printed pages are only as tall as what is on them. */
+  html, body { min-height: 0 !important; height: auto !important; background: #fff !important; }
+  #print-root > :last-child, .invoice > :last-child { margin-bottom: 0; break-after: avoid; }
   body > *:not(#print-root) { display: none !important; }
   #print-root { display: block; }
   .invoice { box-shadow: none; padding: 0; max-width: none; font-size: 11pt; }
