@@ -108,7 +108,8 @@ Open the site in Safari (iPhone) or Chrome (Android), then choose **Share → Ad
 - **Record & print:** on the Invoices page, *Record & print* records the invoice, marks its time and disbursements Invoiced (with the invoice number), then prints that same invoice, in one step. *Print draft* prints without recording; *Record only* records without printing. If recording doesn't finish, nothing is printed.
 - **PDF names:** the print dialog suggests `Ennovantiv Invoice WF2612.pdf`, `Ennovantiv Time Detail WF2612.pdf` and `Ennovantiv Expense Report <name> <date>.pdf`. Choose *Save as PDF* as the destination once; Chrome and Edge remember it. In Safari use the PDF button in the print dialog.
 - **Reprint a past invoice:** open it from the Invoices list and press *Print invoice*. It is rebuilt from the time and disbursements stamped with its number, using the Projects table's own arithmetic as it stood on its date, so later billing doesn't change it. If the rebuilt total differs from the recorded amount, the page says so. Invoices from before invoice tracking can't be rebuilt; use the PDF saved at the time.
-- **Time detail, hourly only:** on an invoice's page, *Time detail: hourly projects only* leaves fixed-fee (% complete) projects out of the time detail, on screen and in the PDF. The choice is remembered.
+- **Invoice page previews:** an invoice's page shows the invoice itself (rebuilt from its stamped time, as *Print invoice* prints it) and, below it, the time detail.
+- **Time detail, choose what goes in:** under the time detail, *Hourly projects only* leaves fixed-fee (% complete) projects out (remembered), and *Include time from* has a box for each person with time on that invoice, all ticked to start with. Untick someone to leave their entries out; the preview, the hour totals and the PDF follow. With nobody ticked there is nothing to print.
 - **Before printing or recording an invoice**, a checklist shows the billing period (the day after last month's billing day, up to the invoice date). It lists each person's hours in that period and their latest time entry, and flags:
   - invoiced time with no invoice number,
   - non-billable time on the client's projects,
@@ -129,7 +130,7 @@ Open the site in Safari (iPhone) or Chrome (Android), then choose **Share → Ad
 
 ## Updating the app
 
-Each file is referenced with a version tag (`?v=2026120701` in `index.html`, `js/app.js` and `js/store-demo.js`). When you change the code, change that number everywhere (same value), so browsers and GitHub Pages' cache load the new files together instead of mixing old and new.
+Each file is referenced with a version tag (`?v=2026120702` in `index.html`, `js/app.js` and `js/store-demo.js`). When you change the code, change that number everywhere (same value), so browsers and GitHub Pages' cache load the new files together instead of mixing old and new.
 
 ## Tests
 

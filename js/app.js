@@ -1,7 +1,7 @@
-import { GraphStore } from './store-graph.js?v=2026120701';
-import { DemoStore } from './store-demo.js?v=2026120701';
-import { carryoverFor, planProjects, newFileName, carryoverChanges, round2 } from './rollover.js?v=2026120701';
-import { compressImage, readReceipt } from './receipt.js?v=2026120701';
+import { GraphStore } from './store-graph.js?v=2026120702';
+import { DemoStore } from './store-demo.js?v=2026120702';
+import { carryoverFor, planProjects, newFileName, carryoverChanges, round2 } from './rollover.js?v=2026120702';
+import { compressImage, readReceipt } from './receipt.js?v=2026120702';
 
 const SCHEMA = window.BOOKS_SCHEMA;
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -1465,11 +1465,13 @@ async function recordInvoice(client, date, view, { print = false } = {}) {
 // Invoice detail: everything billed on one invoice. Serves as the audit trail
 // and as a time breakdown you can send the client.
 // =====================================================================
-// `hourlyOnly` leaves out fixed-fee projects (billed by % complete, not by the hour).
-function invoiceDetail(inv, { hourlyOnly = false } = {}) {
+// `hourlyOnly` leaves out fixed-fee projects (billed by % complete, not by the hour);
+// `workers`, a Set of names, keeps only those people's time.
+function invoiceDetail(inv, { hourlyOnly = false, workers = null } = {}) {
   const items = invoiceItems(inv, { unpaidOnly: false });
   const { tasks, disb } = items;
   if (hourlyOnly) tasks.list = tasks.list.filter(r => projectRow(r.Project)?.Type !== 'Fixed Fee');
+  if (workers) tasks.list = tasks.list.filter(r => workers.has(clean(r.Worker)));
   tasks.list.sort((a, b) => num(a.Date) - num(b.Date) || a._row - b._row);
   const byProject = {};
   for (const r of tasks.list) (byProject[r.Project] ||= []).push(r);
@@ -1512,8 +1514,10 @@ function timeDetailHTML(inv, d) {
 function viewInvoiceDetail(view, number) {
   const inv = rows('Invoices').find(i => clean(i.Number) === clean(number));
   if (!inv) { view.innerHTML = `<div class="card"><p>Invoice ${esc(number)} was not found. <a href="#/invoices">Back to invoices</a></p></div>`; return; }
-  const hourlyOnly = ls.get('tdHourlyOnly', false);
-  const d = invoiceDetail(inv, { hourlyOnly });
+  const all = invoiceDetail(inv);
+  const people = [...new Set(all.tasks.list.map(r => clean(r.Worker)))].sort((a, b) => a.localeCompare(b));
+  const picked = new Set(people);              // everyone's time to start with; not remembered
+  const d = all;
   const rebuilt = rebuildInvoice(inv);
   const mismatch = rebuilt && Math.abs(rebuilt.total - num(inv.Amount)) > 0.005;
   const due = toISO(num(inv.Date) + cfg().invoiceTermsDays);
@@ -1525,7 +1529,7 @@ function viewInvoiceDetail(view, number) {
       <div class="actions" style="margin:0">
         ${inv.Paid ? '' : '<button class="btn" id="paid">Mark paid</button>'}
         ${rebuilt ? '<button class="btn primary" id="pinv" title="Print this invoice again, as it was issued">Print invoice</button>' : ''}
-        <button class="btn" id="ptd" ${d.tasks.list.length ? '' : 'disabled'}>Print time detail</button>
+        <button class="btn" id="ptd" disabled>Print time detail</button>
       </div>
     </div>
     <div class="stats">
@@ -1536,13 +1540,33 @@ function viewInvoiceDetail(view, number) {
     </div>
     ${mismatch ? `<p class="warnbox">Rebuilt from the time and disbursements marked ${esc(inv.Number)}, this invoice comes to <b>${money(rebuilt.total)}</b>, which does not match the recorded amount of <b>${money(inv.Amount)}</b>. A rate or fee may have changed since, or rows may have been edited. "Print invoice" prints the rebuilt version; check it before sending.</p>` : ''}
     ${!rebuilt && d.how !== 'number' ? `<p class="small muted">This invoice was recorded before invoice tracking, so it can't be rebuilt for printing. Use the PDF saved when it was issued.</p>` : ''}
-    <label class="check" style="margin:.25rem 0 .75rem"><input type="checkbox" id="hourlyonly" ${hourlyOnly ? 'checked' : ''}> Time detail: hourly projects only (leave out fixed-fee projects)</label>
     ${d.how === 'only-unpaid' ? `<p class="warnbox">Recorded before invoice tracking. It's the only unpaid invoice from then for ${esc(inv.Client)}, so these invoiced, unpaid entries must be the ones on it.</p>` : ''}
-    ${linked ? `<div class="preview-wrap">${timeDetailHTML(inv, d)}</div>`
+    ${rebuilt ? `<h2 class="preview-title">Invoice</h2><div class="preview-wrap" id="invprev-detail">${invoiceHTML(rebuilt)}</div>` : ''}
+    ${linked ? `<h2 class="preview-title">Time detail</h2>
+      <div class="td-options">
+        <label class="check"><input type="checkbox" id="hourlyonly" ${ls.get('tdHourlyOnly', false) ? 'checked' : ''}> Hourly projects only (leave out fixed-fee projects)</label>
+        ${people.length ? `<div class="td-people"><span class="small muted">Include time from:</span>
+          ${people.map(w => `<label class="check"><input type="checkbox" name="tdworker" value="${esc(w)}" checked> ${esc(w)}</label>`).join('')}</div>` : ''}
+      </div>
+      <div id="tdprev"></div>`
       : `<div class="card"><p class="muted">${d.how === 'number' ? 'No time entries are linked to this invoice.' : `This invoice was recorded before invoice tracking started, so its time entries aren't linked. ${linkCol('Tasks') ? '' : 'Add the Invoice column in <a href="#/settings">Settings → Invoice tracking</a> so future invoices are.'}`}</p></div>`}`;
-  $('#ptd').onclick = () => printDoc(timeDetailHTML(inv, d), `Ennovantiv Time Detail ${inv.Number}`);
+  // Redraw only the time detail when a choice changes, so the rest of the page (and its logos) stay put.
+  let shown = null;
+  const drawDetail = () => {
+    const hourlyOnly = !!$('#hourlyonly')?.checked;
+    shown = invoiceDetail(inv, { hourlyOnly, workers: picked });
+    $('#ptd').disabled = !shown.tasks.list.length;
+    const box = $('#tdprev');
+    if (!box) return;
+    box.innerHTML = !picked.size ? `<div class="card"><p class="muted">Tick at least one person to show their time.</p></div>`
+      : shown.tasks.list.length || shown.disb.list.length ? `<div class="preview-wrap">${timeDetailHTML(inv, shown)}</div>`
+      : `<div class="card"><p class="muted">No time left with these choices.</p></div>`;
+  };
+  drawDetail();
+  $('#ptd').onclick = () => { if (shown?.tasks.list.length) printDoc(timeDetailHTML(inv, shown), `Ennovantiv Time Detail ${inv.Number}`); };
   if ($('#pinv')) $('#pinv').onclick = () => { logActivity('Reprinted invoice', '', `${inv.Number} · ${money(rebuilt.total)}`); printInvoice(rebuilt); };
-  $('#hourlyonly').onchange = e => { ls.set('tdHourlyOnly', e.target.checked); viewInvoiceDetail(view, number); };
+  if ($('#hourlyonly')) $('#hourlyonly').onchange = e => { ls.set('tdHourlyOnly', e.target.checked); drawDetail(); };
+  view.querySelectorAll('input[name=tdworker]').forEach(b => b.onchange = () => { b.checked ? picked.add(b.value) : picked.delete(b.value); drawDetail(); });
   if ($('#paid')) $('#paid').onclick = () => markPaid(inv, () => viewInvoiceDetail(view, number));
 }
 

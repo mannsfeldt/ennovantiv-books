@@ -175,6 +175,9 @@ ul.tight { padding-left: 1.1rem; } ul.tight li { margin-bottom: .35rem; }
 
 /* ---------- invoice (screen preview + print). Designed to work in B&W first. ---------- */
 .preview-wrap { background: #E9EDF3; border-radius: var(--radius); padding: 1rem; margin: 1rem 0; overflow-x: auto; }
+.preview-title { font-size: 1rem; margin: 1.5rem 0 .25rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.td-options { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; align-items: center; }
+.td-people { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; }
 .invoice { background: #fff; color: #000; max-width: 820px; margin: 0 auto; padding: 2.5rem 2.75rem; font-size: 13px; line-height: 1.45; box-shadow: 0 2px 12px rgba(11,31,58,.08); }
 .inv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 2rem; border-bottom: 2px solid #000; padding-bottom: 1.25rem; }
 .inv-brand .brandmark, .invoice .brandmark { color: var(--navy); }

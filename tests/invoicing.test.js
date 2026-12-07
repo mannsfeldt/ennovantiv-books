@@ -110,7 +110,7 @@ test('time detail: "hourly projects only" leaves out fixed-fee projects, on scre
   await recordAndPrint(app);
   const number = app.printedTitle.split(' ').pop();
   await app.go(`/invoice/${number}`);
-  const detail = () => text(app.$('.preview-wrap').innerHTML);
+  const detail = () => text(app.$('#tdprev').innerHTML);
   assert(/Feeder Study/.test(detail()) && /Substation Upgrade/.test(detail()), 'both projects to start with');
   const box = app.$('#hourlyonly'); box.checked = true; box.dispatchEvent(new app.win.Event('change')); await sleep(60);
   assert(!/Feeder Study/.test(detail()) && /Substation Upgrade/.test(detail()), 'the fixed-fee project is gone');
@@ -119,4 +119,65 @@ test('time detail: "hourly projects only" leaves out fixed-fee projects, on scre
   assert(/Total hours\s*5\.5\b/.test(text(app.printedHTML)), `the total counts only hourly time: ${text(app.printedHTML).slice(-80)}`);
   await app.go('/dashboard'); await app.go(`/invoice/${number}`);
   assert(app.$('#hourlyonly').checked, 'the choice is remembered');
+}));
+
+// ---- the invoice page: invoice preview, logos, and choosing whose time to show ----
+const imagesLoaded = async (app, root) => {
+  const imgs = [...root.querySelectorAll('img')];
+  await until(() => imgs.every(i => i.complete), 5000, 'images to finish loading');
+  return imgs.every(i => i.naturalWidth > 0);
+};
+async function invoiceWithTwoPeople(app) {
+  await addTracking(app);
+  await app.store.addRow('Tasks', { Date: daysAgoSerial(3), Project: 'Substation Upgrade', Hours: 4, Task: 'Field check (Alex)', Worker: 'Alex Helper', Billable: true, Invoiced: false, Paid: false });
+  await app.store.loadAll(['Projects', 'Tasks']);
+  await recordAndPrint(app);
+  const number = app.printedTitle.split(' ').pop();
+  await app.go(`/invoice/${number}`);
+  return number;
+}
+const timeDetail = app => text(app.$('#tdprev').innerHTML);
+
+test('detail page: shows the invoice itself as well as its time detail', withApp('/dashboard', async app => {
+  await invoiceWithTwoPeople(app);
+  const inv = app.$('#invprev-detail .invoice');
+  assert(inv && /Invoice/.test(inv.querySelector('h1').textContent), 'an invoice preview');
+  assert(/Amount due/.test(text(inv.innerHTML)), 'with its totals');
+  assert(/Time detail/.test(app.$('#tdprev .invoice h1').textContent), 'and the time detail preview');
+}));
+
+test('detail page: the logos still show after ticking "hourly projects only"', withApp('/dashboard', async app => {
+  await invoiceWithTwoPeople(app);
+  assert(await imagesLoaded(app, app.$('#view')), 'logos load at first');
+  const box = app.$('#hourlyonly'); box.checked = true; box.dispatchEvent(new app.win.Event('change')); await sleep(80);
+  assert(await imagesLoaded(app, app.$('#view')), 'and still load after the change');
+}));
+
+test('detail page: tick the people whose time to include; the preview, the hours and the PDF follow', withApp('/dashboard', async app => {
+  await invoiceWithTwoPeople(app);
+  const boxes = app.$$('input[name=tdworker]');
+  equal(boxes.map(b => b.value).sort(), ['Alex Helper', 'Demo User'], 'one box per person with time on this invoice');
+  assert(boxes.every(b => b.checked), 'everyone is included to start with');
+  assert(/Alex Helper/.test(timeDetail(app)) && /Demo User/.test(timeDetail(app)));
+  const alex = boxes.find(b => b.value === 'Alex Helper'); alex.checked = false; alex.dispatchEvent(new app.win.Event('change')); await sleep(60);
+  assert(!/Alex Helper/.test(timeDetail(app)) && /Demo User/.test(timeDetail(app)), 'Alex\'s time is left out');
+  assert(/Total hours\s*13\.5\b/.test(timeDetail(app)), `total without Alex's 4 h: ${timeDetail(app).slice(-60)}`);
+  app.$('#ptd').click(); await sleep(60);
+  assert(!/Alex Helper/.test(text(app.printedHTML)), 'and from the PDF');
+}));
+
+test('detail page: with nobody ticked there is nothing to print, and it says so', withApp('/dashboard', async app => {
+  await invoiceWithTwoPeople(app);
+  for (const b of app.$$('input[name=tdworker]')) { b.checked = false; b.dispatchEvent(new app.win.Event('change')); }
+  await sleep(60);
+  assert(app.$('#ptd').disabled, 'print is disabled');
+  assert(/tick at least one person/i.test(app.$('#view').textContent));
+}));
+
+test('detail page: "hourly projects only" and the people boxes work together', withApp('/dashboard', async app => {
+  await invoiceWithTwoPeople(app);
+  const box = app.$('#hourlyonly'); box.checked = true; box.dispatchEvent(new app.win.Event('change')); await sleep(60);
+  const alex = app.$$('input[name=tdworker]').find(b => b.value === 'Alex Helper'); alex.checked = false; alex.dispatchEvent(new app.win.Event('change')); await sleep(60);
+  assert(!/Feeder Study/.test(timeDetail(app)) && !/Alex Helper/.test(timeDetail(app)), 'neither fixed-fee projects nor Alex');
+  assert(/Total hours\s*5\.5\b/.test(timeDetail(app)), timeDetail(app).slice(-60));
 }));
